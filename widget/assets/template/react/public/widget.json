@@ -1,0 +1,134 @@
+{
+  "name": "cn.example.widget",
+  "version": "0.1.0",
+  "requiredAppVersion": "26.7.22",
+  "author": "修改成你的信息",
+  "homepage": "",
+  "title": {
+    "zh-CN": "修改成你的组件标题"
+  },
+  "description": {
+    "zh-CN": "修改成你的组件描述"
+  },
+  "entry": "/",
+  "remote": {
+    "base": "/",
+    "hostname": "修改成你的域名",
+    "hash": true
+  },
+  "hash": true,
+  "url": "",
+  "widgets": [
+    {
+      "name": "cn.example.widget.new-year-countdown",
+      "title": {
+        "zh-CN": "新年倒计时"
+      },
+      "description": {
+        "zh-CN": "显示距离下一个元旦还有多久。"
+      },
+      "keywords": [
+        "recommend"
+      ],
+      "security": false,
+      "permissions": [],
+      "lang": "zh-CN",
+      "width": 4,
+      "height": 3,
+      "maxWidth": 6,
+      "webviewTag": false,
+      "maxHeight": 5,
+      "minWidth": 3,
+      "minHeight": 2,
+      "movable": true,
+      "singleton": false,
+      "resizable": true,
+      "path": "/widget/new-year-countdown",
+      "meta": {},
+      "backgroundThrottling": true,
+      "previewImage": "/preview_clock.png",
+      "supportDeployMode": 17
+    },
+    {
+      "name": "cn.example.widget.countdown",
+      "title": {
+        "zh-CN": "倒计时"
+      },
+      "description": {
+        "zh-CN": "自定义标题与目标日期的倒计时组件。"
+      },
+      "keywords": [
+        "recommend"
+      ],
+      "security": false,
+      "permissions": [],
+      "lang": "zh-CN",
+      "width": 4,
+      "height": 3,
+      "maxWidth": 6,
+      "webviewTag": false,
+      "maxHeight": 5,
+      "minWidth": 3,
+      "minHeight": 2,
+      "movable": true,
+      "singleton": false,
+      "resizable": true,
+      "path": "/widget/countdown",
+      "meta": {},
+      "backgroundThrottling": true,
+      "previewImage": "/preview_clock.png",
+      "supportDeployMode": 17,
+      "configPage": {
+        "path": "/widget/config/countdown",
+        "frame": true,
+        "transparent": false,
+        "width": 700,
+        "height": 800,
+        "resizable": true,
+        "maximizable": true,
+        "alwaysOnTop": false
+      }
+    },
+    {
+      "name": "cn.example.widget.clock",
+      "title": {
+        "zh-CN": "时钟"
+      },
+      "description": {
+        "zh-CN": "Hello world!"
+      },
+      "keywords": [
+        "recommend"
+      ],
+      "security": false,
+      "permissions": [],
+      "lang": "zh-CN",
+      "width": 3,
+      "height": 3,
+      "maxWidth": 6,
+      "webviewTag": false,
+      "maxHeight": 6,
+      "minWidth": 2,
+      "minHeight": 2,
+      "movable": true,
+      "singleton": false,
+      "resizable": true,
+      "path": "/widget/clock",
+      "meta": {},
+      "backgroundThrottling": true,
+      "previewImage": "/preview_clock.png",
+      "supportDeployMode": 17,
+      "configPage": {
+        "path": "/widget/config/clock",
+        "frame": true,
+        "transparent": false,
+        "width": 700,
+        "height": 800,
+        "resizable": true,
+        "maximizable": true,
+        "alwaysOnTop": false
+      }
+    }
+  ],
+  "pages": []
+}
