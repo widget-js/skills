@@ -21,54 +21,11 @@
 | `widgetjs_get_widgets` | 读取系统中已安装（可用）的组件包列表（用于确认是否安装了目标组件包） | `response_format: "json"` |
 | `widgetjs_add_widget` | 将组件添加到桌面（会弹出用户确认对话框，需用户手动点击确定） | `widgetName`；`deployMode: "NORMAL"`（或数字 `1`） |
 
-## 前置流程 A：确保 Vite 开发服务已启动
-
-组件窗口的渲染内容来自前端项目的 Vite dev server（默认端口 5173）。如果 dev server 未启动，组件会显示为空白或报错，截图也就失去意义。因此在进入主流程前必须先确认 dev server 在运行。
-
-### A1. 定位前端项目根并读取 package.json
-
-- 项目根的判定标准同「步骤 1.1」：存在 `package.json`、`vite.config.ts` / `vite.config.js`、`public/widget.json`。
-- 读取 `<项目根>/package.json`，确认 `scripts.dev` 字段存在（通常是 `"dev": "vite"` 或 `"dev": "vite --port 5173"` 等）。如果 `scripts.dev` 缺失，提示用户「package.json 中未找到 dev 脚本，请先补全后再重试」。
-
-### A2. 读取 Vite 配置，确认 dev server 端口
-
-- 读取 `<项目根>/vite.config.ts`（或 `.js`），解析 `server.port` 字段；若未显式配置则默认 **5173**。
-- 记录 `devUrl = http://127.0.0.1:<port>/`。
-
-### A3. 检测 dev server 是否可访问
-
-向 `devUrl` 发起一次轻量 HTTP 请求（`fetch` / `HEAD` 均可），满足以下任一条件即可视为已启动：
-
-- 返回 HTTP 200 / 304 / 404（表示端口有服务在监听，而不是拒绝连接）。
-- 返回体里含有 Vite 注入的 `<script type="module" src="/@vite/client">` 标记。
-
-如果请求**成功**：跳过 A4，直接进入「前置流程 B」。
-
-如果请求**失败**（连接被拒绝 / 超时）：执行 A4 启动 dev server。
-
-### A4. 启动 `npm run dev`（或对应包管理器）
-
-1. 先判断使用哪个包管理器：
-   - 若项目根存在 `pnpm-lock.yaml` → `pnpm dev`
-   - 若存在 `yarn.lock` → `yarn dev`
-   - 其他情况默认 → `npm run dev`
-2. 在项目根目录以**非阻塞方式**（`blocking=false`，`command_type=web_server`）启动，给 `wait_ms_before_async=3000` 或更长一点，预留编译时间。
-3. 启动命令示例：
-   ```bash
-   # 以默认 npm 为例（cwd 必须是项目根）
-   npm run dev
-   ```
-4. 启动后轮询 `devUrl`，**最多等待 30 秒**，每 2 秒重试一次：
-   - 一旦返回 200/304/404 或检测到 Vite 标识，视为成功。
-   - 超过 30 秒仍不可达：将终端日志最后几行展示给用户，并提示「dev server 启动失败或超时，请手动修复后再重试」，结束流程。
-
-> 注意：如果用户已有多个 dev server 进程在跑，优先匹配当前项目配置的端口；如果端口冲突且配置的 `server.port` 被占用，Vite 会自动递增端口（5173 → 5174 → ...），此时应根据启动终端输出中的 `Local: http://...:<port>/` 行提取实际端口，再更新 `devUrl`。
-
-## 前置流程 B：检查并配置 IDE 的 MCP Server
+## 前置流程：检查并配置 IDE 的 MCP Server
 
 执行任何截图操作前，先确认用户 IDE（Trae / Cursor / Codex / Claude Code / VS Code 等）是否配置了 `widgetjs` MCP 服务。
 
-### B1. 检查是否已配置
+### 1. 检查是否已配置
 
 不同 IDE 的 MCP 配置文件位置略有差异，常见位置：
 
@@ -96,7 +53,7 @@
 - 若键名不是 `widgetjs`、或 `transport/url` 不一致：按上覆盖写入正确配置。
 - 若文件不存在 / `mcpServers` 字段不存在：创建文件并追加上述结构。
 
-### B2. 配置完成后
+### 2. 配置完成后
 
 告知用户：「请重启 IDE 使 MCP 配置生效，之后再次发送更新截图的请求」。如 IDE 已在运行且 MCP 已可用，直接进入主流程。
 
@@ -224,12 +181,9 @@ const ClockWidget = new Widget({
 
 | 场景 | 处理方式 |
 |------|----------|
-| Vite dev server 启动超时或失败（超过 30 秒仍不可达） | 输出 dev server 终端最后若干行日志，提示用户手动修复编译/端口/依赖问题后再重试 |
-| package.json 中缺少 `scripts.dev` | 提示用户先在 package.json 中补全 dev 脚本（如 `"dev": "vite"`）后再执行 |
 | MCP 调用失败（`http://127.0.0.1:3606/mcp` 不可达） | 提示用户「请确认 WidgetJS 桌面客户端已启动，并确认已正确配置 MCP 且 IDE 已加载」 |
 | `widgetjs_get_deployed_widgets` 里找不到目标组件 | 按步骤 2 处理：查可用包 → 引导用户添加组件到桌面 |
 | `widget.json` 中匹配到多个候选组件 | 列出候选 `title/name/description`，让用户确认具体是哪一个 |
 | `public/preview/` 写入权限错误 | 告知具体错误；必要时引导用户换目录或手动解除占用 |
 | `previewImage` 已指向相同路径但用户仍要求更新 | 不跳过，仍然覆盖保存截图（图片内容会变，路径可以不变） |
 | 找不到对应 `xxx.widget.ts` 文件 | 列出 `src/widgets/` 下的目录让用户指定；或提示路径并只更新 `widget.json`，同时在最终汇报中注明未找到 widget.ts |
-| Vite 默认端口被占用导致 dev server 启动到了其他端口 | 从启动输出中解析 `Local: http://127.0.0.1:<port>/` 的实际端口，用实际端口重试连通性；不要强制假定一定是 5173 |

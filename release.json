@@ -1,0 +1,11 @@
+{
+  "host": ["mine"],
+  "port": 22,
+  "steps": [
+    {
+      "type": "upload",
+      "local": "./widget.zip",
+      "remote": "/www/wwwroot/widgetjs.cn/skills.zip"
+    }
+  ]
+}

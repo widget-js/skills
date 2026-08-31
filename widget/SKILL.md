@@ -1,6 +1,6 @@
 ---
-name: "widget"
-description: "Widget.js 桌面组件全流程技能：创建项目、生成组件模块、更新截图预览。Invoke when user asks for widget-js related tasks (create project, new widget, update preview screenshot)."
+name: widget
+description: Widget.js 桌面组件全流程技能：创建项目、生成组件模块、更新截图预览。Invoke when user asks for widget-js related tasks (create project, new widget, update preview screenshot).
 ---
 
 # Widget Skill（桌面组件全流程）

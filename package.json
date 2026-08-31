@@ -1,0 +1,29 @@
+{
+  "name": "skills",
+  "type": "commonjs",
+  "version": "1.0.0",
+  "description": "Official AI skills for Widget.js — automate desktop widget project scaffolding, module generation, preview screenshots, and build & release workflows.",
+  "homepage": "https://github.com/widget-js/skills#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/widget-js/skills.git"
+  },
+  "bugs": {
+    "url": "https://github.com/widget-js/skills/issues"
+  },
+  "keywords": [],
+  "main": "index.js",
+  "scripts": {
+    "build": "tsc",
+    "pack:widget": "ts-node src/pack-widget.ts",
+    "pack:widget:prod": "npm run build && node dist/pack-widget.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "devDependencies": {
+    "@types/archiver": "^8.0.0",
+    "@types/node": "^26.4.0",
+    "archiver": "^8.0.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^7.0.2"
+  }
+}
