@@ -2,7 +2,7 @@
   "name": "skills",
   "type": "commonjs",
   "version": "1.0.0",
-  "description": "Official AI skills for Widget.js — automate desktop widget project scaffolding, module generation, preview screenshots, and build & release workflows.",
+  "description": "Official AI skills for Widget.js — scaffold, build, preview, and develop widgets with @widget-js/core and @widget-js/react.",
   "homepage": "https://github.com/widget-js/skills#readme",
   "repository": {
     "type": "git",
