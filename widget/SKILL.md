@@ -31,6 +31,7 @@ description: Widget.js 桌面组件开发技能：创建项目和组件、构建
 | 06 | [06-core-api-reference.md](./references/06-core-api-reference.md) | `@widget-js/core` 宿主 API | 用户要调用窗口、文件、存储、通知、组件、系统等 API |
 | 07 | [07-core-models-utils.md](./references/07-core-models-utils.md) | core 模型、类型与工具 | 用户要定义 Widget/WidgetPackage、主题、参数、查询串或工具函数 |
 | 08 | [08-react-api-reference.md](./references/08-react-api-reference.md) | `@widget-js/react` API | 用户要使用 React 容器、窗口、表单组件、宿主 hooks 或配置模型 |
+| 09 | [09-widget-theme.md](./references/09-widget-theme.md) | Widget Theme 主题系统 | 用户要使用 AppTheme、配置 widget 主题表单、useWidgetTheme hook、全局/组件级主题切换、从 CSS 反序列化主题、迁移旧 WidgetTheme |
 
 ## 技能资源
 
@@ -50,7 +51,8 @@ description: Widget.js 桌面组件开发技能：创建项目和组件、构建
 - **打包编译**："打包"、"编译"、"build"、"build:offline"、"离线构建"、"生成 zip"、"压缩包"、"导出安装包"、"发布组件" → 使用 04 手册
 - **文件权限**："申请文件权限"、"requestPermission"、"写入文件前弹框"、"读取文件夹授权"、"PERMISSION_DENIED"、"对话框 允许一次 / 拒绝 / 同意"、"symlink 逃逸" → 使用 05 手册
 - **Core API**："@widget-js/core"、窗口/文件/存储/通知/托盘/快捷键/组件 API → 使用 06 手册；涉及模型、类型或工具时再读取 07；文件授权细节再读取 05
-- **React API**："@widget-js/react"、React widget UI、wrapper、Window、配置表单、`useWidget` 或其他 hooks → 使用 08 手册；需要底层宿主 API 时再读取 06，涉及 core 模型时再读取 07
+- **主题系统**："主题"、"主题切换"、"widget-theme"、"AppTheme"、"WidgetTheme"、"useGlobalTheme"、"useWidgetTheme"、"主题表单"、"主题 CSS"、"dark/light 模式"、"颜色 token"、"WidgetThemeForm"、"主色调"、"背景色"、"毛玻璃"、"圆角"、"字体"、"injectCSS"、"主题迁移" → 使用 09 手册；需要宿主 API 配合时再读取 06，需要 React 表单细节时再读取 08
+- **React API**："@widget-js/react"、React widget UI、wrapper、Window、配置表单、`useWidget` 或其他 hooks → 使用 08 手册；需要底层宿主 API 时再读取 06，涉及 core 模型时再读取 07，涉及主题主题细节时再读取 09
 
 ### 2. 调用对应手册
 
