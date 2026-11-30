@@ -1,6 +1,6 @@
 # `@widget-js/core` API Reference
 
-本手册基于 `@widget-js/core` 26.9.4 源码的公开导出。处理 core API 请求时先在本页定位 API；只有涉及数据模型、配置类型、主题或工具函数时才读取 [07-core-models-utils.md](./07-core-models-utils.md)。
+本页是 core 公开 API 索引，具体导出与签名以项目已安装 SDK 的类型或工作区源码为准。涉及模型、配置类型、主题或工具函数时读取 [07-core-models-utils.md](./07-core-models-utils.md)；桌面壁纸、桌面文件或原生图标操作读取 [10-desktop-api.md](./10-desktop-api.md)；授权列表、撤销及宿主权限管理读取 [11-permission-management.md](./11-permission-management.md)。
 
 ## 使用规则
 
@@ -14,7 +14,7 @@ await BrowserWindowApi.setSize(420, 280)
 - API 是已实例化的单例，不要 `new StorageApi()`。
 - 除 `WidgetDataApi` 的浏览器存储逻辑和少数带浏览器 fallback 的方法外，这些 API 依赖 Widget.js 宿主注入的 Electron bridge；普通网页中不可假定可用。
 - Promise 方法在顺序、结果或错误重要时必须 `await`。
-- 文件访问先调用 `FileApi.requestPermission`。不绕过宿主权限提示。
+- 文件访问权限使用 `FileApi.requestPermission`；申请流程和 `PERMISSION_DENIED` 处理见 [05-file-permission.md](./05-file-permission.md)。
 - 监听事件通过宿主事件机制完成；常量值列于“事件常量”。不要把事件常量当成方法。
 - 优先使用未废弃 API。源码标记 `deprecated` 的成员列于文末。
 
@@ -48,7 +48,7 @@ getMcpServerInfo(): Promise<McpServerInfo | null>
 exit(): Promise<void>
 ```
 
-内置 `AppRoutes`：`/widget/search`、`/widget/package`、`/setting/common`、`/setting/theme`、`/setting/ai`、`/setting/proxy`、`/setting/info`、`/user/profile`。`showAppWindow` 也接受其他字符串路由。
+内置 `AppRoutes`：`/widget/search`、`/widget/package`、`/setting/common`、`/setting/theme`、`/setting/ai`、`/setting/proxy`、`/setting/info`、`/setting/permissions`、`/user/profile`。当前 `AppRoutes` 是字符串联合类型；打开权限管理使用 `AppApi.showAppWindow('/setting/permissions')`。`showAppWindow` 也接受其他字符串路由。
 
 `BrowserWindowApi` 控制当前窗口。桌面型 widget 不支持移动、缩放、最大化、最小化等窗口操作。
 
@@ -69,7 +69,6 @@ setMovable(value: boolean): Promise<void>; setAlwaysOnTop(value: boolean): Promi
 isAlwaysOnTop(): Promise<boolean>; setHasShadow(value: boolean): Promise<void>
 setIgnoreMouseEvent(ignore: boolean): Promise<void>; setSkipTaskbar(skip: boolean): Promise<void>
 startDraggingWindow(): Promise<void>; stopDraggingWindow(): Promise<void>; isDraggingWindow(): Promise<boolean>
-setMouseDraggable?(...) // 不属于此 API；应使用 WidgetApi.setMouseDraggable
 setZoomLevel(level: number): Promise<void>; setZoomFactor(factor: number): Promise<void>
 setProxy(config: ProxyConfig): Promise<void>; getProxy(): Promise<ProxyConfig | undefined>
 setNoActivate(): Promise<void>; setBackgroundThrottling(enabled: boolean): Promise<void>
@@ -100,6 +99,7 @@ updateSyncInfo(): Promise<void>; getSyncInfo(widgetName?: string): Promise<Widge
 ```ts
 install(widgetPackage: WidgetPackage | string): Promise<void>
 uninstall(widgetPackage: WidgetPackage | string, clearData?: boolean): Promise<void>
+clearData(widgetPackage: WidgetPackage | string): Promise<void>
 upgrade(packageName: string, remote: RemotePackageUrlInfo): Promise<void>
 getPackage(name: string): Promise<WidgetPackage | undefined>
 getPackages(): Promise<WidgetPackage[]>
@@ -122,7 +122,35 @@ setSize(widgetId: string, width: number, height: number): Promise<void>
 createDesktopShortcut(widgetName: string): Promise<boolean>
 ```
 
-`AddWidgetOption`：`name` 必填；还可传组件包 URL/包信息与部署参数。生成代码前读取项目内当前类型定义，避免猜测可选字段。
+`AddWidgetOption` 必填 `widgetName: string` 和 `deployMode: DeployMode`；可选 `widgetTitle`、`packageJsonUrl`、`hostname`。壁纸组件通过 `DesktopApi.setWallpaperWidget` 设置，不走普通组件的 `addWidget`。
+
+### 桌面与权限管理
+
+`DesktopApi`（原 `WallpaperApi` 已更名）：
+
+```ts
+requestPermission(request: DesktopPermissionRequest): Promise<DesktopPermissionResult>
+setWallpaper(filePath: string): Promise<void>
+setWallpaperWidget(options: WallpaperDeployOptions): Promise<WallpaperState>
+readDesktopFiles(options?: ReadDirOptions): Promise<SystemFile | undefined>
+setDesktopIconsVisible(visible: boolean): Promise<void>
+close(widgetName?: string): Promise<WallpaperState>
+getState(): Promise<WallpaperState>; getEnvironment(): Promise<WallpaperEnvironment>
+ready(): Promise<void>; openConfigPage(): Promise<void>; openDevTools(widgetName: string): Promise<void>
+onStateChanged(callback: (state: WallpaperState) => void): () => void
+onEnvironmentChanged(callback: (state: WallpaperEnvironment) => void): () => void
+```
+
+设置本地图片壁纸前申请 `PERMISSION_SET_WALLPAPER`；设置或关闭壁纸组件前申请 `PERMISSION_SET_WALLPAPER_WIDGET`。`requestPermission` 仅传 `{ action }`；结果常量为 `RESULT_DENY/RESULT_ALLOW_ONCE/RESULT_ALLOW`。桌面目录接口返回文件元数据，文件内容仍经 `FileApi` 读取。壁纸页面的可用接口、事件订阅与完整示例见 [10-desktop-api.md](./10-desktop-api.md)。
+
+`PermissionApi` 仅供宿主受信任的权限管理页面使用：
+
+```ts
+getPermissions(): Promise<PermissionGrant[]>
+revokePermission(id: string): Promise<void>
+```
+
+普通组件通过 `FileApi` 或 `DesktopApi` 申请自身操作权限；需要用户管理授权时打开 `/setting/permissions`，不直接调用 `PermissionApi`。管理页限制、授权类型与持久化行为见 [11-permission-management.md](./11-permission-management.md)。
 
 ### 数据、文件与网络
 
@@ -157,6 +185,8 @@ downloadUrl(options: DownloadUrlOptions): Promise<string>
 
 权限常量：`PERMISSION_READ`、`PERMISSION_WRITE`、`SCOPE_FILE`、`SCOPE_DIRECTORY`、`RESULT_ALLOW_ONCE`、`RESULT_DENY`、`RESULT_ALLOW`。
 
+`FilePermissionRequest` 必填 `action`、`scope`、`path`，可选 `widgetId/widgetName`；宿主根据真实调用者确定授权身份。`readFile` 只接收路径并返回 base64；授权范围和目录选项见 [05-file-permission.md](./05-file-permission.md)。
+
 `HttpApi.get(url, params?)` 与 `HttpApi.post(url, data?)` 均返回 `Promise<string>`。
 
 ### 系统交互
@@ -186,7 +216,8 @@ downloadUrl(options: DownloadUrlOptions): Promise<string>
 
 ## 事件常量
 
-- 使用 `ElectronApi.addIpcListener(eventKey, callback)` 注册宿主 IPC 事件，使用 `ElectronApi.removeIpcListener(eventKey)` 移除。组件卸载时应清理监听器。事件名始终引用 API 单例上的常量。
+- 使用 `ElectronApi.addIpcListener(eventKey, callback)` 注册宿主 IPC 事件，使用 `ElectronApi.removeIpcListener(eventKey)` 移除。组件卸载时应清理监听器。事件名引用 SDK 导出的常量。
+- `DesktopApi` 优先使用 `onStateChanged/onEnvironmentChanged`，卸载时调用返回的取消订阅函数；底层事件常量为根入口导出的 `WALLPAPER_STATE_EVENT/WALLPAPER_ENVIRONMENT_EVENT`。
 - `WidgetApi`: `EVENT_DATA_CHANGED`、`EVENT_EDIT_DESKTOP_WIDGETS`、`EVENT_WIDGET_REMOVED`
 - `WidgetPackageApi`: `EVENT_PACKAGE_UPGRADE`、`EVENT_PACKAGE_INSTALLED`、`EVENT_PACKAGE_UNINSTALLED`
 - `NotificationApi`: `CONFIRM`、`CANCEL`、`HIDE`
@@ -211,7 +242,7 @@ await ElectronApi.removeIpcListener(event)
 
 ## 废弃项
 
-新代码避免：`AppApi.openAddWidgetWindow/openSettingWindow/openCheckUpdateWindow/openWidgetManagerWindow/openWidgetPackageManagerWindow/openRuntimeInfoWindow`（改用 `showAppWindow`）；`WidgetApi.registerWidgetPackage/getWidgetPackage/getWidgetPackages/getWidgetPackageUrl`；`DeployedWidgetApi.openConfigPage`；`MenuApi.addMenuItem/removeMenuItem`；整个 `WidgetDataApi`。
+新代码避免：`AppApi.openAddWidgetWindow/openSettingWindow/openCheckUpdateWindow/openWidgetManagerWindow/openWidgetPackageManagerWindow/openRuntimeInfoWindow`（改用 `showAppWindow`）；`WidgetApi.registerWidgetPackage/getWidgetPackage/getWidgetPackages/getWidgetPackageUrl`；`DeployedWidgetApi.openConfigPage`；`DesktopApi.deploy`（改用 `setWallpaperWidget`，仍需授权）；`MenuApi.addMenuItem/removeMenuItem`；整个 `WidgetDataApi`。
 
 ## 最小示例
 

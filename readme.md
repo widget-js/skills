@@ -1,6 +1,6 @@
 # @widget-js/skills
 
-Official AI skills for Widget.js — automate desktop widget project scaffolding, module generation, preview screenshots, and build & release workflows.
+Official AI skills for Widget.js — scaffold and develop widgets, capture and display previews, build packages, and use the core/React APIs, desktop wallpaper capabilities, and permission workflows.
 
 ## Installation
 
@@ -22,4 +22,9 @@ After installation, just describe your needs in natural language:
 /widget Add a clock widget to the project
 /widget Update the preview screenshot for my widget
 /widget Build the package and install it locally
+/widget Create a wallpaper widget with DesktopApi and request desktop permission
+/widget Add file access with one-time and persistent permission handling
+/widget Update the host permission management page
 ```
+
+Start with [widget/SKILL.md](./widget/SKILL.md). Detailed desktop and authorization guidance is in [DesktopApi](./widget/references/10-desktop-api.md) and [permission management](./widget/references/11-permission-management.md).

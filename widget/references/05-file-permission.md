@@ -1,241 +1,115 @@
-# 05 · 文件权限请求（requestPermission）使用说明
+# 05 · 文件权限请求
 
-本手册指导开发者在 Widget.js 组件中使用 `FileApi.requestPermission()` 向用户申请文件 / 文件夹的读写权限，以及如何优雅地处理权限异常、对话框回传和一次性 / 永久授权两种模式。
+使用 `FileApi` 读取或修改本地文件时，按本页选择权限、申请并处理拒绝。桌面壁纸、桌面目录和图标操作见 [DesktopApi](./10-desktop-api.md)；查看授权、撤销授权及统一存储细节见 [权限管理](./11-permission-management.md)。
 
-## 1. 为什么需要申请权限
+React 页面优先使用 `useFilePermission()` 管理申请状态、结果和异常，按钮示例见 [React 权限申请 hooks](08-react-api-reference.md#权限申请-hooks)。权限范围与一次性授权规则仍按本页处理。
 
-Widget.js 运行在 Electron 沙箱中，**任何对用户真实文件系统的读写操作（`readFile`、`readDirectory`、`delete`、`trashItem`、`downloadUrl`、`move`、`getFileInfo`、`extractIcon`、`exists` 等）都会经过 `WidgetFileChannelHandler` 做权限前置校验**。如果当前组件尚未授权对应路径，主进程会直接抛出：
+## 调用流程
 
-```ts
-e.code === 'PERMISSION_DENIED'
-// message: Permission denied: no write permission for file C:/xxx
-```
+1. 确定目标的绝对路径、`action`（读取或写入）和 `scope`（文件或目录）。Windows 使用 `C:/...` 或完整 UNC 路径；`C:photo.png`、`\photo.png` 不是完整绝对路径。
+2. 已有授权时直接执行操作。需要申请时，`await FileApi.requestPermission({ action, scope, path })`，收到 `RESULT_DENY` 后结束当前操作，等待用户主动重试。
+3. 收到 `RESULT_ALLOW` 或 `RESULT_ALLOW_ONCE` 后执行所需操作。写入和读取是独立权限；目录写权限不包含目录读权限。
+4. 处理授权撤销或一次性权限已消费的情况：宿主检查失败会抛出 `PERMISSION_DENIED`。IPC 传递的错误也可能只保留包含 `Permission denied` 的消息；确认是权限错误后再申请，获准后重试一次。其他错误正常上抛，避免循环弹窗。
 
-因此组件代码必须先 `requestPermission`，再调用读写 API；推荐做法是捕获 `PERMISSION_DENIED` 错误后自动弹出申请。
+`FileApi` 是单例，直接从 `@widget-js/core` 导入。方法依赖 Widget.js 宿主，普通网页不能假定文件 API 可用。
 
-> 例外：`showItemInFolder`、`openPath`（调系统资源管理器）、`getDocumentFolder`（组件私有目录）、`isDirectory`（若目录已被读权限覆盖时有效，否则仍要申请）等不直接读写文件内容的方法不会强制校验；详见下表。
-
-### 方法 ↔ 所需权限映射表
-
-| 方法 | 需申请的 action | scope（推荐显式传） | 说明 |
-|---|---|---|---|
-| `readFile` | `FileApi.PERMISSION_READ` | `SCOPE_FILE` | 读文件内容 |
-| `getFileInfo` | `PERMISSION_READ` | `SCOPE_FILE` | 读文件元信息（mtime、size 等） |
-| `getMimeType` / `getPictureMetadata` | `PERMISSION_READ` | `SCOPE_FILE` | 读媒体元信息 |
-| `extractIcon` | `PERMISSION_READ` | `SCOPE_FILE` | 抽文件图标 |
-| `readShortcutLink` | `PERMISSION_READ` | `SCOPE_FILE` | 读 `.lnk` 目标 |
-| `readDirectory` | `PERMISSION_READ` | `SCOPE_DIRECTORY` | 列目录 |
-| `isDirectory` | `PERMISSION_READ` | `SCOPE_DIRECTORY` | 判断路径是否目录 |
-| `exists` | `PERMISSION_READ` | 可不传，自动解析 | 检查路径存在性 |
-| `delete` | `PERMISSION_WRITE` | 可不传，自动解析 | 删除文件或空目录 |
-| `trashItem` | `PERMISSION_WRITE` | 可不传，自动解析 | 扔进回收站 |
-| `downloadUrl`（`savePath`） | `PERMISSION_WRITE` | `SCOPE_FILE` | 保存下载到指定文件 |
-| `move` from | `PERMISSION_READ` | 可不传 | 读源路径 |
-| `move` to | `PERMISSION_WRITE` | 可不传 | 写目标路径 |
-| `showItemInFolder` / `openPath` | — | — | 调系统外壳，不强制校验 |
-| `getDocumentFolder` | — | — | 组件私有目录，无需申请 |
-
-## 2. 核心常量与枚举（全部挂在 `FileApi` 上）
-
-直接 import `FileApi` 即可，无需单独 import 枚举：
+## 请求与调用者身份
 
 ```ts
-import { FileApi } from '@widget-js/core'
-
-FileApi.PERMISSION_READ   // 'read'
-FileApi.PERMISSION_WRITE  // 'write'
-
-FileApi.SCOPE_FILE        // 'file'
-FileApi.SCOPE_DIRECTORY   // 'directory'
-
-FileApi.RESULT_ALLOW_ONCE // 'allow-once'  本次操作生效一次，重启失效
-FileApi.RESULT_DENY       // 'deny'         拒绝，不做任何事
-FileApi.RESULT_ALLOW      // 'allow'        永久同意，写 SQLite 持久化
-```
-
-## 3. 四种申请场景
-
-requestPermission 入参是 `{ action, scope, path, widgetId, widgetName }`，四种业务场景对应参数组合如下：
-
-### 3.1 场景 ①：申请【文件】读取权限
-
-```ts
-const result = await FileApi.requestPermission({
-  action: FileApi.PERMISSION_READ,
-  scope: FileApi.SCOPE_FILE,
-  path: 'C:/Users/Admin/Documents/report.pdf',
-  widgetId: WidgetApi.widgetId,           // 组件实例 ID，供窗口层使用
-  widgetName: WidgetApi.widget.name,      // 关键！授权 KEY 是 widgetName，相同组件名不同实例共享
-})
-```
-
-### 3.2 场景 ②：申请【文件】写入权限
-
-```ts
-const result = await FileApi.requestPermission({
-  action: FileApi.PERMISSION_WRITE,
-  scope: FileApi.SCOPE_FILE,
-  path: 'C:/Users/Admin/Desktop/导出.xlsx',
-  widgetId: WidgetApi.widgetId,
-  widgetName: WidgetApi.widget.name,
-})
-```
-
-### 3.3 场景 ③：申请【文件夹】读取权限
-
-```ts
-const result = await FileApi.requestPermission({
-  action: FileApi.PERMISSION_READ,
-  scope: FileApi.SCOPE_DIRECTORY,
-  path: 'C:/Users/Admin/Pictures/2024 旅行',
-  widgetId: WidgetApi.widgetId,
-  widgetName: WidgetApi.widget.name,
-})
-```
-
-### 3.4 场景 ④：申请【文件夹】写入权限
-
-```ts
-const result = await FileApi.requestPermission({
-  action: FileApi.PERMISSION_WRITE,
-  scope: FileApi.SCOPE_DIRECTORY,
-  path: 'C:/Users/Admin/Desktop/我的导出',
-  widgetId: WidgetApi.widgetId,
-  widgetName: WidgetApi.widget.name,
-})
-```
-
-> 💡 **目录级授权 = 递归覆盖所有后代**：
-> 授予 `C:/A/B` 读权限后，`C:/A/B/x.txt`、`C:/A/B/sub/y.json`、`C:/A/B/sub2/deep/z.log` **全部**自动通过。
-
-## 4. 对话框 UI 与三个按钮的语义
-
-主进程会以 Modal 形式弹出 `FilePermissionDialog`（路由 `/dialog/file-permission`，对应 `widgets/src/pages/dialog/file-permission-dialog-page.tsx`），展示的信息有：
-
-- 组件名称（`widgetName`）
-- 申请的动作图标（读取 = 📂，写入 = 🛡️）
-- 权限类型 Chip：「文件读取」/「文件写入」/「文件夹读取」/「文件夹写入」
-- 目标路径（可一键全选复制）
-
-三个按钮（从左到右，语义递增）：
-
-| 按钮 | 对应 RESULT | 行为 |
-|---|---|---|
-| 拒绝 | `RESULT_DENY` | 不存任何授权；下次同一路径再调仍会弹窗 |
-| 允许一次 | `RESULT_ALLOW_ONCE` | 只在本次进程内允许**下一次**对应操作；下次启动失效，**不写 SQLite** |
-| 同意（默认，回车） | `RESULT_ALLOW` | 永久同意；写入 `file_permission` 表（SQLite），Widget.js 重启后仍生效 |
-
-交互键盘快捷键：
-
-- `Enter` → 同意（最常用）
-- `Esc` → 拒绝
-
-## 5. 推荐调用模式：捕获 PERMISSION_DENIED 自动申请
-
-不要每次读文件前都机械地先弹窗 —— 优先尝试读，被拒绝再申请：
-
-```ts
-import { FileApi, WidgetApi } from '@widget-js/core'
-
-async function safeReadFile(filePath: string): Promise<string | null> {
-  const widget = WidgetApi.widget
-
-  const tryRead = async () => {
-    try {
-      return await FileApi.readFile(filePath, 'utf-8')
-    }
-    catch (e: any) {
-      if (e?.code === 'PERMISSION_DENIED') {
-        return '__need_permission__' as const
-      }
-      throw e
-    }
-  }
-
-  const content = await tryRead()
-  if (content !== '__need_permission__') {
-    return content
-  }
-
-  const result = await FileApi.requestPermission({
-    action: FileApi.PERMISSION_READ,
-    scope: FileApi.SCOPE_FILE,
-    path: filePath,
-    widgetId: WidgetApi.widgetId,
-    widgetName: widget.name,
-  })
-
-  if (result === FileApi.RESULT_DENY) {
-    console.warn('用户拒绝了读取权限')
-    return null
-  }
-
-  return tryRead()
+interface FilePermissionRequest {
+  action: 'read' | 'write'
+  scope: 'file' | 'directory'
+  path: string
+  widgetId?: string
+  widgetName?: string
 }
 ```
 
-对写入、目录也同样套用此模式。
+调用者身份由主进程根据实际 IPC sender 和所属宿主窗口确定，只接受主 frame。已注册组件使用宿主绑定的 `filePermissionIdentity`，通常是组件名；没有绑定身份的窗口获得独立的 `session:<uuid>` 身份。
 
-## 6. 一次申请，多处复用（父级目录授权覆盖子路径）
+`widgetName`、`widgetId` 虽仍存在于请求类型中，但不能指定或伪造授权归属。示例省略这两个字段；也不需要从组件实例读取它们来申请权限。相同可信组件身份的实例共享授权，不同身份隔离。
 
-若组件需要访问某个目录下的大量文件，**不要逐文件申请**，只需：
+## 方法所需权限
 
-```ts
-await FileApi.requestPermission({
-  action: FileApi.PERMISSION_WRITE,
-  scope: FileApi.SCOPE_DIRECTORY,
-  path: 'C:/Users/Admin/Desktop/我的导出',
-  widgetId: WidgetApi.widgetId,
-  widgetName: WidgetApi.widget.name,
-})
-// 之后对 C:/Users/Admin/Desktop/我的导出/任意层级/任意文件 读写均可直接调用
-```
+下表描述当前 `WidgetFileChannelHandler` 的检查。目录授权覆盖同一动作下、解析真实路径后仍位于目录内的后代。
 
-⚠️ **符号链接（symlink / junction）逃逸防护**：
-底层 `PermissionManager` 在 grant 和 check 时都会对路径调用 `fs.realpath` 展开 junction/symlink 再比较前缀，避免通过「Desktop 下一个 junction 指向 C:\Windows」这种方式越权。若路径不存在（无法 realpath），会退化为规范化字符串比较。
+| 操作 | 所需权限 |
+|---|---|
+| `readFile`、`getFileInfo`、`getMimeType`、`getPictureMetadata`、`extractIcon`、`readShortcutLink` | 目标文件的 `read`；可由父目录的读取授权覆盖 |
+| `readDirectory` | 目标目录的 `read` |
+| `isDirectory`、`exists` | 目标路径的 `read`，宿主推断文件或目录范围 |
+| `delete`、`trashItem` | 目标路径的 `write` |
+| `downloadUrl({ savePath, fileName, ... })` | 拼接后的目标文件 `savePath/fileName` 的 `write` |
+| `move(from, to)` | 源路径的 `read` 和 `write`，以及目标路径的 `write` |
+| `openPath`、`showItemInFolder`、`getDocumentFolder` | 当前方法不执行上述文件权限检查；返回路径不代表后续读写已获授权 |
 
-## 7. 授权的持久化与作用域
+目录授权决定可访问范围；`readDirectory` 的 `deep` 控制本次列目录深度，默认 `1`、最大 `3`。返回值是目录的 `SystemFile`，条目位于 `children`，不是文件内容。
 
-| 维度 | ALLOW（同意） | ALLOW_ONCE（允许一次） | DENY（拒绝） |
-|---|---|---|---|
-| 保存位置 | SQLite `file_permission` 表 | 仅内存 Map `onceAllowed` | 不保存 |
-| 跨重启生效 | ✅ 是 | ❌ 否（下次启动失效） | — |
-| 跨组件实例（同 widgetName） | ✅ 是 | ✅ 是（同进程） | — |
-| 是否只能用一次 | ❌ 不限次数 | ✅ 用完即删（下次再触发需再申请） | — |
+## 申请并读取文件或目录
 
-撤销单条授权（需要做管理 UI 时使用，主进程侧 API）：
+以下函数接收业务已确定的绝对路径。只在结果明确为 `allow` 或 `allow-once` 时读取；拒绝或未取得有效决定时返回 `undefined`。文本示例使用新增 `FileUtils`，先核对已安装 core 的根入口导出，版本与编码说明见 [文件与异步加载工具](12-developer-utils.md)。
 
 ```ts
-// main process 内部，PermissionManager.revoke
-await permissionManager.revoke(
-  'com.example.photo-viewer',     // widgetName
-  FileApi.PERMISSION_WRITE,
-  FileApi.SCOPE_DIRECTORY,
-  'C:/Users/Admin/Desktop/我的导出',
-)
+import type { SystemFile } from '@widget-js/core'
+import { FileApi, FileUtils } from '@widget-js/core'
+
+export async function requestReadFile(absolutePath: string): Promise<string | undefined> {
+  const result = await FileApi.requestPermission({
+    action: FileApi.PERMISSION_READ,
+    scope: FileApi.SCOPE_FILE,
+    path: absolutePath,
+  })
+  if (result === FileApi.RESULT_ALLOW || result === FileApi.RESULT_ALLOW_ONCE) {
+    return FileUtils.readText(absolutePath)
+  }
+  return undefined
+}
+
+export async function requestReadDirectory(absolutePath: string): Promise<SystemFile | undefined> {
+  const result = await FileApi.requestPermission({
+    action: FileApi.PERMISSION_READ,
+    scope: FileApi.SCOPE_DIRECTORY,
+    path: absolutePath,
+  })
+  if (result === FileApi.RESULT_ALLOW || result === FileApi.RESULT_ALLOW_ONCE) {
+    return FileApi.readDirectory(absolutePath, { deep: 1 })
+  }
+  return undefined
+}
 ```
 
-## 8. 与 widgetName / widgetId 的关系
+`FileApi.readFile(filePath: string): Promise<string>` 仍返回 **base64**，没有 encoding 参数。文本直接用 `FileUtils.readText(path)`，JSON 用 `FileUtils.readJson<unknown>(path)`；默认严格按 UTF-8 解码，编码错误会 reject。这些工具每次只调用一次 `readFile`，不会先用 `exists` 消耗单次授权，也不会自动申请权限。
 
-- **授权匹配 key 使用 `widgetName`**（而不是 `widgetId`）。
-- 含义：用户装了组件 A（name 是 `com.example.photo-viewer`），第一次启动实例 A1 申请「桌面读取」并点了「同意」，之后再开任何数量的 A2、A3 实例，直接读桌面都不需要再弹对话框。
-- 但不同组件（`com.other.xxx`）还是得各自申请。
+### 让用户选择路径
 
-因此 **`requestPermission` 的 `widgetName` 必填**，否则会落到 `__anonymous__` 桶，和别的没传 name 的组件共享授权（这通常不安全）。
+当前宿主在 `DialogApi.pickFile(extensions?)` 或 `DialogApi.pickFolder()` 成功后，已为实际调用者授予所选文件或目录的读取权限。取消返回 `undefined`。因此成功选择后可以直接读取，无需再弹一次读取申请；写入仍需另行申请 `PERMISSION_WRITE`。
 
-## 9. 常见 FAQ
+```ts
+import { FileUtils } from '@widget-js/core'
 
-**Q1：在用户拒绝后，如何立刻再次弹窗？**
-A：`RESULT_DENY` 不会写入任何黑名单，直接再调 `requestPermission(...)` 就会再弹。但 UI 上建议做 toast 先告诉用户「需要权限才能导出」，让用户主动点「重新申请」，避免连续轰炸弹窗。
+export async function readPickedTextFile(): Promise<string | undefined> {
+  const picked = await FileUtils.pickText(['txt'])
+  return picked?.content
+}
+```
 
-**Q2：一次申请同时包含读和写？**
-A：需要调用两次。每次 requestPermission 只处理一种 `action`。可以 `Promise.all([readReq, writeReq])` 连续弹两个对话框，也可以先读后写串联。
+## 对话框结果与有效期
 
-**Q3：路径含中文或空格要转义吗？**
-A：不需要，按 Node.js 原样传即可；底层 `normalizePath` 会统一反斜杠和尾部斜杠。
+权限申请通过宿主 `FilePermissionDialog` 打开前端 `/dialog/file-permission` 页面，显示动作、文件或目录范围、目标路径和宿主确定的来源。实现页面为 `packages/widgets/src/pages/dialog/file-permission-dialog-page.tsx`，组件调用方只需等待 `requestPermission` 的结果。
 
-**Q4：我只知道文件相对路径，不知道绝对路径怎么办？**
-A：必须先拿到绝对路径再申请。常见做法是调系统文件选择器（Electron `dialog.showOpenDialog` / `showSaveDialog`）让用户挑，返回的结果就是绝对路径。
+| 按钮 | 常量 / 返回值 | 行为 |
+|---|---|---|
+| 拒绝 | `RESULT_DENY` / `'deny'` | 不增加授权；未选择就关闭窗口也按拒绝处理 |
+| 允许一次 | `RESULT_ALLOW_ONCE` / `'allow-once'` | 仅内存保存，下一次匹配的权限检查消费后删除 |
+| 同意 | `RESULT_ALLOW` / `'allow'` | 可信持久身份写入统一 `permission` 表；保存完成后结束 loading 并关闭弹窗 |
 
-**Q5：授权路径是 `C:/A/`，目标是 `C:/a/x.txt`（大小写不同）可以吗？**
-A：可以。`path.resolve` + realpath 在 Windows 下会走 NTFS 大小写不敏感规则，最终 `pathUnderDir` 基于 realpath 比对，不会因此误判。
+一次性授权不写数据库，宿主重启后失效，并发请求也只能有一次消费成功。一次性授权在权限检查通过时消费，后续文件操作失败也不会自动补回。`move` 等复合操作含多次检查，单个目录的一次写入授权不能覆盖整套检查。
+
+`session:<uuid>` 和 `__anonymous__` 身份的“同意”仅在当前宿主进程内有效，不写入持久表。旧 `file_permission` 表只作为迁移来源；新文件授权使用统一表中的 `kind: 'file'`、`identity`、`action`、`scope`、`resource`。授权列表与撤销流程统一见 [权限管理](./11-permission-management.md)。
+
+## 路径与符号链接边界
+
+- 授权检查比较解析后的真实路径。目录下的 junction/symlink 指向目录外时，该外部目标不被目录授权覆盖。
+- 对尚未创建的文件，宿主向上寻找现存祖先并解析真实路径，再补回未创建的子路径；新文件也必须位于授权目录内。
+- 悬空符号链接或真实路径解析失败时不能通过检查，不会退化成简单字符串前缀放行。
+- 已记录真实目标的链接若改变指向，需要重新授权。Windows 盘符根目录保留末尾斜杠（如 `C:/`），完整 UNC 路径同样按根目录边界处理。

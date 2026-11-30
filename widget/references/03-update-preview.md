@@ -1,189 +1,59 @@
-# 手册 03：更新组件截图预览（Widget Preview）
+# 组件预览图
 
-当用户要求「更新组件截图 / 截取组件预览图 / 刷新 preview 图片」等类似需求时，使用本手册。核心流程：调用 MCP 协议的 WidgetJS 服务对已部署（已添加到桌面）的组件窗口进行截图，保存 PNG 到项目 `public/preview/` 目录，并同步更新 `widget.json` 与组件声明文件 `xxx.widget.ts` 中的 `previewImage` 字段。
+更新截图时按“截图与元数据”执行；处理添加组件页的 Loading、破图、闪烁或放大层级时读“预览图展示”。模板路径均相对于本技能根目录。
 
-## When To Use
+## 截图与元数据
 
-- 用户说「帮我更新一下 Xxx 组件的截图 / 预览图」
-- 用户说「给 Xxx 组件截个图保存到项目里」
-- 用户说「把组件当前显示效果同步到 previewImage」
+### 1. 确认组件与工具
 
-## 技能内可用资源与工具
+读取项目的组件定义（通常为 `src/widgets/<name>/<name>.widget.ts`）和 `public/widget.json`，按本地化标题与完整 `widget.name` 确认目标。同名多个实例时检查截图工具的选择能力；当前按名称截图的宿主实现取第一个匹配窗口，不能声称指定了某个实例。
 
-### MCP 工具（WidgetJS 服务）
+先发现当前环境可用的 Widget.js MCP 工具并读取参数定义。常用工具：
 
-使用前必须先确保 IDE 已正确配置 MCP（见「前置流程」）。调用时严格遵守三段式：`LS` → `Read` → `run_mcp`。
+| 工具 | 用途与参数 |
+| --- | --- |
+| `widgetjs_get_widgets` | 查看已注册组件，通常支持 `response_format: "json"` |
+| `widgetjs_get_deployed_widgets` | 查看普通已部署组件及实例信息 |
+| `widgetjs_add_widget` | 添加组件；`widgetName` 为完整身份，`deployMode` 使用工具支持的模式 |
+| `widgetjs_screenshot_widget` | 截图；`widgetName` 和可写的绝对 `savePath` 必填 |
 
-| 工具 | 作用 | 关键参数 |
-|------|------|----------|
-| `widgetjs_get_deployed_widgets` | 读取当前已添加到桌面的组件列表 | `response_format: "json"`（建议使用 json，便于程序化匹配） |
-| `widgetjs_screenshot_widget` | 对指定组件窗口截图并保存为 PNG | `widgetName`（组件唯一标识，不是显示标题）；`savePath`（**绝对路径**，目录必须已存在且可写） |
-| `widgetjs_get_widgets` | 读取系统中已安装（可用）的组件包列表（用于确认是否安装了目标组件包） | `response_format: "json"` |
-| `widgetjs_add_widget` | 将组件添加到桌面（会弹出用户确认对话框，需用户手动点击确定） | `widgetName`；`deployMode: "NORMAL"`（或数字 `1`） |
+工具缺失时检查宿主是否运行、当前环境是否已连接 Widget.js MCP。只有在用户要求配置或任务确需建立连接时，按该客户端实际配置方式处理；保留已有服务设置。工具前缀和调用方式由当前环境决定。
 
-## 前置流程：检查并配置 IDE 的 MCP Server
+### 2. 确认窗口已运行
 
-执行任何截图操作前，先确认用户 IDE（Trae / Cursor / Codex / Claude Code / VS Code 等）是否配置了 `widgetjs` MCP 服务。
+从部署列表确认目标窗口存在。已注册但尚未运行的普通组件，可在任务授权范围内通过添加工具启动；宿主工具自身可能显示添加确认框，以其返回结果判断成功或取消，再查询部署状态。取消后停止该次部署，不重复弹框。
 
-### 1. 检查是否已配置
+壁纸组件使用独立的 `DesktopApi` 部署与生命周期，见 [10-desktop-api.md](./10-desktop-api.md)。不要假定普通部署列表或按名称截图的工具支持壁纸窗口；以工具实际返回和宿主实现为准。
 
-不同 IDE 的 MCP 配置文件位置略有差异，常见位置：
+### 3. 保存并同步路径
 
-| IDE | 配置文件路径（Windows） |
-|-----|-------------------------|
-| Trae | `%APPDATA%\Trae\User\globalStorage\mcp.json` 或 `%USERPROFILE%\.trae\mcps\settings.json` |
-| Cursor / VS Code | `%APPDATA%\Code\User\globalStorage\mcp.json` 或 `Cursor` 对应目录 |
-| Claude Code | `%USERPROFILE%\.claude\mcp.json` |
-| Codex / Windsurf | 参考对应文档，通常在 `%APPDATA%` 下的 IDE 目录内 |
-
-打开对应配置文件，查找是否存在如下结构（键名必须是 `widgetjs`）：
+准备项目内的输出目录，例如 `public/preview/`，调用截图工具：
 
 ```json
 {
-  "mcpServers": {
-    "widgetjs": {
-      "transport": "streamableHttp",
-      "url": "http://127.0.0.1:3606/mcp"
-    }
-  }
+  "widgetName": "cn.example.widgets.clock",
+  "savePath": "C:/work/example/public/preview/preview-clock.png"
 }
 ```
 
-- 若已存在且完全一致：跳过本步骤。
-- 若键名不是 `widgetjs`、或 `transport/url` 不一致：按上覆盖写入正确配置。
-- 若文件不存在 / `mcpServers` 字段不存在：创建文件并追加上述结构。
+路径是示例，应替换为当前项目的绝对路径。成功后检查 PNG 存在且非空，并查看图像是否为预期组件。
 
-### 2. 配置完成后
+将组件声明中的 `previewImage` 更新为 `/preview/preview-clock.png`。若仓库维护 `public/widget.json`，同步对应组件项；若清单由构建生成，则更新源声明并按现有流程重新生成。保留其他字段。用户要求更新同一路径的图片时仍执行截图，不因字段未变化而跳过。
 
-告知用户：「请重启 IDE 使 MCP 配置生效，之后再次发送更新截图的请求」。如 IDE 已在运行且 MCP 已可用，直接进入主流程。
+完成条件：截图内容正确、声明与清单路径一致、预览资源可访问。汇报保存位置、修改文件和验证结果。
 
-> 注意：WidgetJS 桌面客户端必须处于运行状态（否则 `http://127.0.0.1:3606/mcp` 不可达）。调用 MCP 工具失败时，先提示用户确认桌面客户端已打开。
+## 预览图展示
 
-## 主流程（以用户要求「更新时钟组件截图」为例）
+处理缩略图 UI 时区分两个阶段：解析图片 URL，以及浏览器下载/解码图片。URL 已返回不代表图片已加载。
 
-> 各步骤中的「时钟 / 时钟组件」为占位符，实际以用户输入的组件名称为准。
+- 用固定高度或固定宽高比保留预览区域。图片、Loading 与失败占位共用该区域，不在纵向流中相互顶开。
+- 图片状态按实际 URL 关联；新 URL 不能沿用旧 URL 的成功或失败状态。异步解析结果也要忽略已取消请求。
+- `load` 后只显示图片；`error` 后只显示失败占位并移除破图元素，避免浏览器的破图图标和 `alt` 文本叠加。
+- 对缓存图片检查 `img.complete && img.naturalWidth > 0`。`complete` 单独为真也可能代表失败。回调应稳定，重复报告相同 URL 和状态时不再产生新状态对象。
+- 同一 URL 的已加载图片不必因列表返回新对象而重新显示 Loading。URL 缺失或解析失败时清理失效资源，不拼出 `null/xxx`、`undefined/xxx` 之类的地址。
 
-### 步骤 1：定位项目、读取 widget.json、匹配目标组件
+使用 `react-medium-image-zoom` 时，库会给内部内容设置 `visibility: visible`；仅在祖先元素上设置 `visibility: hidden` 不能保证隐藏子图。加载阶段可在外层使用 `opacity: 0` 并设置 `inert`，保持尺寸可测量且不可交互；失败时卸载图片。给 `<img>` 本身添加 `aria-hidden` 可能使库忽略该图。
 
-#### 1.1 定位前端项目根目录
+该库的放大 dialog 通过 Portal 挂载到 `body` 并使用 `showModal()`，位于浏览器顶层。保留这一机制，在弹窗内部明确遮罩、图片和关闭按钮的顺序；在 Electron 中为放大弹窗及其交互区域设置 `-webkit-app-region: no-drag`，避免标题栏拖拽区域干扰操作。不要用提高缩略图卡片层级代替检查放大弹窗。
 
-通常：
-
-- 当前工作区即是项目根。
-- 如果工作区里有多个项目，先询问用户「要操作哪个项目」。
-- 项目根目录特征：存在 `package.json`、`vite.config.ts`、`public/` 目录，且 `public/widget.json` 或子目录里存在 `widget.json`。
-
-#### 1.2 读取并解析 `public/widget.json`
-
-典型路径：`<项目根>/public/widget.json`（参考：`skills/widget/assets/template/react/public/widget.json`）。
-
-读取其 `widgets` 数组，每一项结构大致如下：
-
-```json
-{
-  "name": "cn.example.widget.clock",
-  "title": { "zh-CN": "时钟" },
-  "description": { "zh-CN": "Hello world!" },
-  "previewImage": "/preview_clock.png",
-  "path": "/widget/clock",
-  "..."
-}
-```
-
-#### 1.3 匹配用户指定的组件，提取 `widgetName`
-
-根据用户自然语言中的关键词（如「时钟」），对 `widgets[]` 中每个 item 做如下匹配：
-
-- 匹配 `title['zh-CN']` / `title` 中的中文或英文关键词
-- 匹配 `description['zh-CN']` / `description` 中的关键词
-- 匹配 `name` 末尾的标识段（如 `.clock`）
-
-命中**唯一**一项后，取出其 `name` 字段作为后续 MCP 调用的 `widgetName`（例如 `cn.example.widget.clock`）。
-
-- 若命中 0 项：告知用户未找到匹配组件，列出 `widgets[]` 中的所有 `title + name` 供用户确认。
-- 若命中多项：列出候选（`title + name + description`）让用户二选一。
-
-### 步骤 2：确认该组件已被部署（已添加到桌面）
-
-调用 MCP 工具 `widgetjs_get_deployed_widgets`，参数：`response_format: "json"`。
-
-在返回的 `deployedWidgets[]` 中，查找 `name === widgetName`（或匹配 `packageName + widgetName` 组合）的项：
-
-- **命中**：组件已在桌面运行，进入下一步截图。
-- **未命中**：
-  1. 先调用 `widgetjs_get_widgets`（json 格式）确认系统中是否安装了该组件包；若包都未安装，提示用户「请先构建并安装/注册组件包后再重试」。
-  2. 若包已安装但未添加到桌面，使用 `widgetjs_add_widget` 添加（`deployMode: "NORMAL"` 或 `1`），并告知用户「请在弹出的对话框中点击确定以添加组件到桌面，添加完成后回复『继续』」，等待用户确认后再回到本步骤重新检查 deployed 列表。
-
-### 步骤 3：执行截图，保存到 `public/preview/`
-
-#### 3.1 准备保存路径与目录
-
-- 截图目录：`<项目根>/public/preview/`
-- 若目录不存在：`fs.mkdirSync(dir, { recursive: true })` 创建。
-- 文件名规则：根据组件名的尾段（kebab-case）生成，如 `cn.example.widget.clock` → `preview-clock.png`；若用户明确指定文件名则使用用户指定名。
-- 最终 **绝对路径**：`<项目根>/public/preview/preview-clock.png`（Windows 反斜杠或正斜杠均可，保持绝对路径）。
-
-#### 3.2 调用截图工具
-
-调用 MCP 工具 `widgetjs_screenshot_widget`，参数：
-
-- `widgetName`：第 1 步匹配到的完整 name（如 `cn.example.widget.clock`）
-- `savePath`：上面准备好的**绝对路径**
-
-成功返回后（`success: true`），得到 `savePath`。
-
-- 若失败（窗口未找到 / 写入失败）：根据错误信息给出明确指引，例如「组件窗口未检测到，请先将组件添加到桌面并保持显示」。
-
-### 步骤 4：更新两处 `previewImage` 字段
-
-截图完成后，需要同步修改两处配置，保证预览图片路径一致。
-
-#### 4.1 更新 `public/widget.json` 中对应组件项
-
-在 `widgets[]` 中定位到刚才匹配的那一条，修改其 `previewImage` 为新的 URL 路径：
-
-- 旧：`"/preview_clock.png"`
-- 新：`"/preview/preview-clock.png"`（相对于 `public` 目录的路径，前端构建后可通过根路径访问）
-
-直接 JSON 序列化回写或精准 Edit。回写时保持其他字段、顺序、缩进风格一致。
-
-#### 4.2 找到并更新对应组件声明文件 `xxx.widget.ts`
-
-在 `<项目根>/src/widgets/` 下，根据 `widgetName` 尾段（如 `clock`）查找对应目录与文件：
-
-- 典型路径：`<项目根>/src/widgets/clock/clock.widget.ts`（参考样例：`skills/widget/assets/template/react/src/widgets/clock/clock.widget.ts`）
-
-文件中通常存在如下结构：
-
-```ts
-const ClockWidget = new Widget({
-  name: '.clock',
-  previewImage: '/preview_clock.png',
-  // ...
-})
-```
-
-将其中的 `previewImage` 字符串改为与 `widget.json` 相同的新路径：`'/preview/preview-clock.png'`。
-
-> 注意：`xxx.widget.ts` 里的 `name` 可能是短名（如 `.clock`），而 `widget.json` 里是完整名（如 `cn.example.widget.clock`），匹配时以目录名 / 文件名为线索。
-
-### 步骤 5：验证与收尾
-
-1. 检查保存路径下 PNG 文件是否存在、文件大小非 0。
-2. 检查 `widget.json` 与 `xxx.widget.ts` 中的 `previewImage` 是否保持一致。
-3. 向用户汇报：
-   - 截图保存位置（相对项目路径即可）
-   - 修改过的文件列表
-   - 新的 `previewImage` 值
-   - （可选）提示用户可以提交变更或重新构建项目查看预览。
-
-## 异常与边界处理
-
-| 场景 | 处理方式 |
-|------|----------|
-| MCP 调用失败（`http://127.0.0.1:3606/mcp` 不可达） | 提示用户「请确认 WidgetJS 桌面客户端已启动，并确认已正确配置 MCP 且 IDE 已加载」 |
-| `widgetjs_get_deployed_widgets` 里找不到目标组件 | 按步骤 2 处理：查可用包 → 引导用户添加组件到桌面 |
-| `widget.json` 中匹配到多个候选组件 | 列出候选 `title/name/description`，让用户确认具体是哪一个 |
-| `public/preview/` 写入权限错误 | 告知具体错误；必要时引导用户换目录或手动解除占用 |
-| `previewImage` 已指向相同路径但用户仍要求更新 | 不跳过，仍然覆盖保存截图（图片内容会变，路径可以不变） |
-| 找不到对应 `xxx.widget.ts` 文件 | 列出 `src/widgets/` 下的目录让用户指定；或提示路径并只更新 `widget.json`，同时在最终汇报中注明未找到 widget.ts |
+验证与本次修改相关的场景：慢速成功、缓存完成、失败、相同 URL 列表刷新、URL 替换，以及放大/关闭。检查实际画面和加载前后的位置尺寸；只检查 DOM 中有无 `<img>` 不能证明没有闪烁或占位叠加。
