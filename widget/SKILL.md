@@ -1,6 +1,6 @@
 ---
 name: widget
-description: Widget.js 开发：创建组件项目、构建打包、更新预览图，使用 @widget-js/core 和 @widget-js/react，接入文件与桌面权限、壁纸组件及权限管理。用于 Widget.js 组件、宿主接口和 React 组件界面的开发与维护。
+description: Widget.js 开发：创建组件项目、构建打包、更新预览图，使用 @widget-js/core 和 @widget-js/react，接入文件与桌面权限、壁纸组件及权限管理，实现悬浮窗贴边隐藏。用于 Widget.js 组件、宿主接口和 React 组件界面的开发与维护。
 ---
 
 # Widget Skill（桌面组件全流程）
@@ -40,6 +40,7 @@ description: Widget.js 开发：创建组件项目、构建打包、更新预览
 | 11 | [11-permission-management.md](./references/11-permission-management.md) | 宿主权限管理 | PermissionApi、撤销、身份和有效期、通用权限表与旧数据迁移 |
 | 12 | [12-developer-utils.md](./references/12-developer-utils.md) | 文件与异步加载工具 | FileUtils 文本/JSON 读取与导入、useAsyncTask、usePolling 定时刷新 |
 | 13 | [13-react-project-patterns.md](./references/13-react-project-patterns.md) | 项目实践 hooks | 同源跨窗口消息、记录提醒、四边贴边、窗口尺寸守护、系统日期 |
+| 14 | [14-edge-floating-window.md](./references/14-edge-floating-window.md) | 悬浮窗贴边实现 | 拖动吸附、边条唤醒、延迟缩回、多屏坐标、托盘显隐；复用番茄钟实现或迁移 Vue / React |
 
 ## 技能资源
 
@@ -63,6 +64,7 @@ description: Widget.js 开发：创建组件项目、构建打包、更新预览
 - **React 权限申请**：`useFilePermission`、`useDesktopPermission`、授权按钮的请求状态和错误处理 → 使用 08 手册；文件范围规则见 05，桌面操作见 10
 - **文件与数据加载**：文本/JSON 读取、文件导入、`FileUtils`、`useAsyncTask`、`usePolling` → 使用 12 手册；涉及文件授权时再读 05
 - **项目实践 hooks**：`useCrossWindowChannel`、`useReminderScheduler`、`useEdgeWindow`、`useWindowSizeGuard`、`useSystemDate` → 使用 13 手册；宿主 IPC/广播监听见 08
+- **悬浮窗贴边**：拖动吸附、移出缩回、移入弹出、托盘恢复，或复用番茄钟窗口交互 → 使用 14 手册；React hook 参数见 13
 - **Core API**："@widget-js/core"、窗口/文件/存储/通知/托盘/快捷键/组件 API → 使用 06 手册；涉及模型、类型或工具时再读取 07；文件授权细节再读取 05
 - **主题系统**："主题"、"主题切换"、"widget-theme"、"AppTheme"、"WidgetTheme"、"useGlobalTheme"、"useWidgetTheme"、"主题表单"、"主题 CSS"、"dark/light 模式"、"颜色 token"、"WidgetThemeForm"、"主色调"、"背景色"、"毛玻璃"、"圆角"、"字体"、"injectCSS"、"主题迁移" → 使用 09 手册；需要宿主 API 配合时再读取 06，需要 React 表单细节时再读取 08
 - **React API**："@widget-js/react"、React widget UI、wrapper、Window、配置表单、`useWidget` 或其他 hooks → 使用 08 手册；需要底层宿主 API 时再读取 06，涉及 core 模型时再读取 07，涉及主题主题细节时再读取 09

@@ -112,6 +112,8 @@ export function BreakReminder() {
 
 ## 四边贴边与自动隐藏
 
+需要从窗口声明开始搭建悬浮组件，或理解多屏坐标、动画取消、托盘显隐与 Vue 迁移时，先读 [悬浮窗贴边实现](14-edge-floating-window.md)。本节保留 hook 的参数与返回值约定。
+
 `useEdgeWindow(options?)` 面向宿主桌面窗口，挂载时不立即移动窗口。一个窗口使用一个贴边控制器；已有 `useAutoHideOnEdge` 的页面按需要迁移，不同时启用两套位置控制。
 
 | 选项 | 默认值与含义 |

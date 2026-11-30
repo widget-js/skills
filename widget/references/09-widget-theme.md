@@ -9,7 +9,7 @@
 | 层级 | 存储位置 | 注入方式 | 开关 |
 |------|---------|---------|------|
 | **全局主题 App Theme** | `KeyValueRepository` 中 key=`AppApi.CONFIG_WIDGET_THEME_CSS` | Electron 主进程 `BrowserWindow.webContents.insertCSS`，所有窗口共用 | `AppTheme.useGlobalTheme = true`（widget 侧跟随全局） |
-| **组件主题 Widget Theme** | `localStorage["widget-theme/${widgetId}"]` | `AppTheme.injectCSS()` 写入 `document.documentElement` 行内 style | `AppTheme.useGlobalTheme = false`（widget 使用自己的主题） |
+| **组件主题 Widget Theme** | `localStorage["widget-theme/${widgetId}"]` | `AppTheme.injectCSS()` 写入变量；含 `customCSS` 时在根元素所属文档中维护样式表 | `AppTheme.useGlobalTheme = false`（widget 使用自己的主题） |
 
 > 历史上的 `WidgetTheme` 类与 `IWidgetTheme` 接口已标记 `@deprecated`，**全部迁移到 `AppTheme`**。两者变量名兼容通过 `toLegacyCSSVariables()` 桥接，旧 CSS 变量（如 `--widget-background-color`）在新模型下仍可读到，无需改样式文件。
 
@@ -53,6 +53,7 @@ interface IAppTheme {
   typography: ThemeTypography       // 字体：fontFamily / fontSize
   shadow: ThemeShadow               // 阴影：sm / md / lg，每个含 offsetX/offsetY/blur
   spacing?: string                  // 基础间距
+  customCSS?: string                // 附加 CSS 样式表，遵循层叠规则覆盖生成的变量
 }
 ```
 
@@ -107,6 +108,18 @@ theme.toCSS(':root')
 const parsed = AppTheme.fromCSS(cssText)
 ```
 
+`customCSS` 支持任意变量、普通选择器、`@media`、`@keyframes` 和 `@import`。`toCSS()` 把生成的变量与自定义样式一起输出，并把导入前缀放到合法位置；`fromCSS()`、`fromJSON()` 和 `copy()` 保留自定义部分的原文。`toCSSVariables()` 只返回结构化字段，不解析自定义样式中的覆盖值。
+
+```ts
+const theme = new AppTheme({
+  customCSS: ':root { --my-accent: #a78bfa; } button:hover { opacity: 0.9; }',
+})
+AppTheme.validateCSS(theme.customCSS ?? '') // 语法错误时抛出异常
+await AppApi.setThemeCSS(theme.toCSS())
+```
+
+从旧 CSS 恢复时，仅把最前面的普通 `:root` 块中已知变量转换为字段；未知变量、样式规则和条件规则继续保留，旧版变量会映射到对应字段。新旧变量同时出现时以新字段为准。自定义 CSS 若覆盖新变量，也要按需声明旧别名引用，例如 `--widget-primary-color: var(--widget-colors-primary)`。
+
 `toCSSVariables()` 会同时输出新旧两套变量，**旧样式无需修改**：
 - 新变量：`--widget-colors-primary` / `--widget-radius-lg` / `--widget-shadow-sm`
 - 旧变量（`toLegacyCSSVariables()` 追加）：`--widget-primary-color` / `--widget-border-radius` / `--widget-padding` 等
@@ -114,14 +127,16 @@ const parsed = AppTheme.fromCSS(cssText)
 ### 2.5 注入 DOM
 
 ```ts
-theme.injectCSS()              // 写入 document.documentElement.style（默认）
+theme.injectCSS()              // 默认根元素；含 customCSS 时用样式表，否则写入行内变量
 theme.injectCSS(customEl)      // 写入指定元素
 
-theme.removeCSS()              // 清除注入的变量
+theme.removeCSS()              // 清除注入的变量和自定义样式表
 theme.removeCSS(customEl)
 ```
 
 > Widget 侧通常**不直接**调用，交给 `useWidgetTheme` 自动管理；只有在纯 JS 非 React 场景才手动 injectCSS。
+
+自定义 CSS 的选择器作用于整个文档；`injectCSS(customEl)` 不会为其自动改写作用域。需要隔离任意用户样式的预览时，使用独立文档（管理界面的主题预览使用 iframe）。
 
 ### 2.6 主题切换与拷贝
 
@@ -162,7 +177,7 @@ export function MyWidget() {
 4. 跨标签/窗口同步：监听 `window.storage` 事件 + 250ms 轮询兜底（Electron 中 storage 事件不总触发）
 5. 自动注入：
    - `useGlobalTheme === true` 时：**清除** 行内 style（让 Electron 的 insertCSS 全局 CSS 生效）
-   - `useGlobalTheme === false` 时：`injectCSS()` 把变量写进 `<html style="...">`
+   - `useGlobalTheme === false` 时：`injectCSS()` 应用变量和可选的自定义样式
 6. 卸载时清理监听与 interval
 
 ### 3.3 Options
@@ -263,37 +278,20 @@ export default function ClockConfigView() {
 
 ## 5. Electron 宿主：全局主题注入流程
 
-源码位置：`@widget-js/electron`（或宿主工程）的 `src/browser-window/AbstractBasePageWindow.ts`，`injectThemeCSS()` 方法（约 56-71 行）
+源码位置：`packages/electron/src/manager/ThemeManager.ts`。窗口基类仅向 `themeManager.register(webContents)` 注册文档，IPC handler 委托 `getThemeCSS()` / `setThemeCSS()`，不自行读写主题或注入样式。
 
-### 5.1 `injectThemeCSS()` 流程
+### 5.1 保存与注入
 
-```ts
-protected themeCssKey = ''
+1. `setThemeCSS(css)` 校验输入和 CSS 语法，再串行写入原存储键 `AppApi.CONFIG_WIDGET_THEME_CSS`。
+2. 更新已注册窗口：先插入新 CSS，再移除旧 CSS；空字符串只清理旧样式。单个关闭或失效的窗口不阻止其他窗口更新。
+3. 窗口主文档导航时丢弃旧 CSS 标识，`did-finish-load` 后读取最新主题并重新应用；销毁窗口时移除注册记录。
+4. 从未保存时返回 `new AppTheme().toCSS()`；已保存的空字符串保持为空。
 
-async injectThemeCSS() {
-  // 1. 先移除上一次插入的 CSS（同一个 BrowserWindow 重新注入时不叠加）
-  if (this.themeCssKey) {
-    await this.browserWindow.webContents.removeInsertedCSS(this.themeCssKey)
-  }
-  // 2. 读 KeyValueRepository 中全局主题 CSS（默认值是 DefaultWidgetTheme.toCSS() 兼容旧输出）
-  const theme = await KeyValueRepository.getString(
-    AppApi.CONFIG_WIDGET_THEME_CSS,
-    DefaultWidgetTheme.toCSS(),
-  )
-  // 3. 通过 Electron insertCSS 注入（所有渲染进程共享）
-  if (theme) {
-    this.themeCssKey = await this.browserWindow.webContents.insertCSS(theme)
-  }
-}
-```
+使用 `AppApi.setConfig(AppApi.CONFIG_WIDGET_THEME_CSS, css)` 的旧调用同样经过 ThemeManager。无需新增 IPC channel 或修改 preload。
 
-### 5.2 调用时机
+### 5.2 管理界面
 
-子类通常在：
-- `BrowserWindow` `ready-to-show` 或 `did-finish-load` 前后
-- 全局主题设置变更 IPC 广播收到后
-
-再次调用 `injectThemeCSS()` 会先用记录的 `themeCssKey` `removeInsertedCSS` 保证不重复注入。
+「设置 → 全局主题」提供可视化和 CSS 两个编辑标签。草稿仅更新隔离预览，显式应用后才保存自定义 CSS；切换可视化字段仍保留已应用的 CSS。主题预设包括自定义 CSS，选择内置预设会清除旧的自定义内容。加载主题不会触发自动保存，加载失败可重试。
 
 ### 5.3 与 Widget 侧的协作关系
 
@@ -305,8 +303,8 @@ async injectThemeCSS() {
 
 用户取消勾选
   → useGlobalTheme = false
-    → useWidgetTheme injectCSS() 重新写入私有 localStorage 中的 token
-      → 行内 style 优先级更高，覆盖全局 CSS
+    → useWidgetTheme injectCSS() 应用私有 localStorage 中的主题
+      → 普通 token 使用行内变量；自定义样式按 CSS 层叠规则生效
 ```
 
 ---
